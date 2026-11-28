@@ -149,6 +149,60 @@ def test_github_release_candidates_filter_alpha_channel(monkeypatch) -> None:
     }
 
 
+def test_release_tag_alias_names_releases_by_the_matching_tag(monkeypatch) -> None:
+    releases = [
+        {"tag_name": "v2026.11.30-rc.1", "prerelease": True},
+        {"tag_name": "v2026.11.25-alpha", "prerelease": True},
+        {"tag_name": "v2026.11.23-alpha", "prerelease": True},
+        {"tag_name": "v2026.11.20-alpha", "prerelease": True},
+    ]
+    tags = [
+        {"name": "v2026.11.25-alpha", "commit": {"sha": "c10"}},
+        {"name": "v0.7.7-alpha.10", "commit": {"sha": "c10"}},
+        {"name": "v2026.11.23-alpha", "commit": {"sha": "c9"}},
+        {"name": "v0.7.7-alpha.9", "commit": {"sha": "c9"}},
+        {"name": "v2026.11.20-alpha", "commit": {"sha": "c8"}},
+    ]
+    monkeypatch.setattr(
+        upstream,
+        "_github_list",
+        lambda _repo, resource: releases if resource == "releases" else tags,
+    )
+
+    candidates, skipped = upstream.github_release_candidates_result(
+        "we-promise/sure",
+        stable_only=False,
+        prerelease_channel="alpha",
+        strip_prefix="v",
+        tag_alias=r"^v\d+\.\d+\.\d+-alpha\.\d+$",
+    )
+
+    assert [candidate.tag for candidate in candidates] == [  # nosec B101
+        "v0.7.7-alpha.10",
+        "v0.7.7-alpha.9",
+    ]
+    assert candidates[0].version == "0.7.7-alpha.10"  # nosec B101
+    reasons = {item["tag"]: item["reason"] for item in skipped}
+    assert reasons["v2026.11.20-alpha"] == "no-release-tag-alias"  # nosec B101
+    assert reasons["v2026.11.30-rc.1"] == "outside-alpha-channel"  # nosec B101
+
+
+def test_release_candidates_keep_release_names_without_an_alias(monkeypatch) -> None:
+    monkeypatch.setattr(
+        upstream,
+        "_github_list",
+        lambda _repo, resource: [{"tag_name": "v2026.11.25-alpha", "prerelease": True}],
+    )
+
+    candidates, _ = upstream.github_release_candidates_result(
+        "we-promise/sure", stable_only=False, prerelease_channel="alpha"
+    )
+
+    assert [candidate.tag for candidate in candidates] == [  # nosec B101
+        "v2026.11.25-alpha"
+    ]
+
+
 def test_shared_version_digest_group_uses_one_resolvable_release(
     tmp_path: Path, monkeypatch
 ) -> None:
