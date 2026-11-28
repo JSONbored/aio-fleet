@@ -30,6 +30,8 @@ def collect_metadata(manifest: FleetManifest) -> dict[str, dict[str, Any]]:
             resources.add("releases" if source == "github-releases" else "tags")
             if config.get("commit_key"):
                 resources.add("commits")
+            if config.get("release_tag_alias"):
+                resources.add("tag_commits")
 
     snapshot: dict[str, dict[str, Any]] = {}
     for repository, resources in sorted(required.items()):
@@ -40,10 +42,14 @@ def collect_metadata(manifest: FleetManifest) -> dict[str, dict[str, Any]]:
                 for row in _github_page(repository, "releases")
                 if isinstance(row.get("tag_name"), str)
             ]
-        if resources.intersection({"tags", "commits"}):
+        if resources.intersection({"tags", "commits", "tag_commits"}):
             tags = _github_page(repository, "tags")
             if "tags" in resources:
                 entry["tags"] = [{"name": tag["name"]} for tag in tags]
+            if "tag_commits" in resources:
+                entry["tag_commits"] = {
+                    tag["name"]: tag["commit"]["sha"] for tag in tags
+                }
             if "commits" in resources:
                 # A release can point to a tag older than the first page of tags.
                 needed = {row["tag_name"] for row in entry.get("releases", [])}

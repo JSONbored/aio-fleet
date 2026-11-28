@@ -355,6 +355,7 @@ def evaluate_monitor(repo: RepoConfig, config: dict[str, Any]) -> UpstreamMonito
                         config.get("prerelease_channel", "")
                     ).strip(),
                     strip_prefix=str(config.get("version_strip_prefix", "")),
+                    tag_alias=str(config.get("release_tag_alias", "") or ""),
                 )
             )
             latest_version = release_candidates[0].version
@@ -710,12 +711,69 @@ def latest_github_release_result(
     )
 
 
+def github_tag_commits(repo: str) -> dict[str, str]:
+    """The commit each recent tag of `repo` points to (newest 100 tags)."""
+    snapshot = os.environ.get("AIO_FLEET_GITHUB_METADATA")
+    if snapshot:
+        return dict(_load_github_metadata(snapshot)[repo].get("tag_commits", {}))
+    rows = _github_list(repo, "tags")
+    if not isinstance(rows, list):
+        raise ValueError(f"unexpected GitHub tag response for {repo}")
+    return {
+        str(row["name"]): str(row["commit"]["sha"])
+        for row in rows
+        if isinstance(row, dict) and isinstance(row.get("commit"), dict)
+    }
+
+
+def _alias_release_candidates(
+    repo: str,
+    candidates: list[GitHubReleaseCandidate],
+    skipped: list[dict[str, str]],
+    *,
+    tag_alias: str,
+    strip_prefix: str,
+) -> list[GitHubReleaseCandidate]:
+    """Name each release by the tag on the same commit that matches `tag_alias`.
+
+    Upstreams that publish releases under one name and tag the same commit under
+    another (Sure: v2026.11.25-alpha and v0.7.7-alpha.10) keep a wrapper's version
+    scheme this way. A release with no matching tag is skipped, never renamed."""
+    pattern = re.compile(tag_alias)
+    commits = github_tag_commits(repo)
+    aliased: list[GitHubReleaseCandidate] = []
+    for candidate in candidates:
+        sha = commits.get(candidate.tag)
+        names = [
+            name
+            for name, commit in commits.items()
+            if sha and commit == sha and pattern.search(name) and SEMVER_RE.match(name)
+        ]
+        if not names:
+            skipped.append(
+                {
+                    "tag": candidate.tag,
+                    "version": candidate.version,
+                    "reason": "no-release-tag-alias",
+                }
+            )
+            continue
+        alias = max(names, key=version_sort_key)
+        aliased.append(
+            GitHubReleaseCandidate(
+                tag=alias, version=normalize_version(alias, strip_prefix=strip_prefix)
+            )
+        )
+    return aliased
+
+
 def github_release_candidates_result(
     repo: str,
     *,
     stable_only: bool,
     prerelease_channel: str = "",
     strip_prefix: str = "",
+    tag_alias: str = "",
 ) -> tuple[tuple[GitHubReleaseCandidate, ...], tuple[dict[str, str], ...]]:
     data = _github_list(repo, "releases")
     if not isinstance(data, list):
@@ -762,6 +820,10 @@ def github_release_candidates_result(
                 tag=tag,
                 version=normalize_version(tag, strip_prefix=strip_prefix),
             )
+        )
+    if tag_alias:
+        candidates = _alias_release_candidates(
+            repo, candidates, skipped, tag_alias=tag_alias, strip_prefix=strip_prefix
         )
     if not candidates:
         raise ValueError(f"no matching GitHub releases found for {repo}")

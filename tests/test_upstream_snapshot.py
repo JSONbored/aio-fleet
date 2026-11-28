@@ -60,3 +60,48 @@ def test_shared_release_snapshot_preserves_channels_and_commit_pins(
     assert upstream.resolve_github_commit("org/app", "v1.0.1") == "a" * 40  # nosec B101
     with pytest.raises(ValueError, match="no commit recorded"):
         upstream.resolve_github_commit("org/app", "v2.0.0")
+
+
+def test_snapshot_records_tag_commits_for_release_tag_aliases(
+    tmp_path, monkeypatch
+) -> None:
+    monitors = [
+        {
+            "source": "github-releases",
+            "repo": "we-promise/sure",
+            "prerelease_channel": "alpha",
+            "release_tag_alias": r"^v\d+\.\d+\.\d+-alpha\.\d+$",
+        }
+    ]
+    manifest = FleetManifest(
+        tmp_path / "fleet.yml",
+        {"owner": "owner", "repos": {"sure-aio": {"upstream_monitor": monitors}}},
+    )
+
+    def fetch(_repository, resource, page=1):
+        if resource == "releases":
+            return [{"tag_name": "v2026.11.25-alpha", "prerelease": True}]
+        return [
+            {"name": "v2026.11.25-alpha", "commit": {"sha": "c" * 40}},
+            {"name": "v0.7.7-alpha.10", "commit": {"sha": "c" * 40}},
+        ]
+
+    monkeypatch.setattr(upstream_snapshot, "_github_page", fetch)
+    data = upstream_snapshot.collect_metadata(manifest)
+    assert data["we-promise/sure"]["tag_commits"] == {  # nosec B101
+        "v2026.11.25-alpha": "c" * 40,
+        "v0.7.7-alpha.10": "c" * 40,
+    }
+    path = tmp_path / "metadata.json"
+    path.write_text(json.dumps(data))
+    monkeypatch.setenv("AIO_FLEET_GITHUB_METADATA", str(path))
+    monkeypatch.setattr(upstream, "http_json", lambda *_: pytest.fail("live API read"))
+
+    candidates, _ = upstream.github_release_candidates_result(
+        "we-promise/sure",
+        stable_only=False,
+        prerelease_channel="alpha",
+        strip_prefix="v",
+        tag_alias=monitors[0]["release_tag_alias"],
+    )
+    assert candidates[0].version == "0.7.7-alpha.10"  # nosec B101
