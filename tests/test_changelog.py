@@ -9,8 +9,10 @@ import pytest
 from aio_fleet.changelog import (
     ReleasePlan,
     build_release_plan,
+    changelog_preamble,
     normalize_markdown_changelog,
     render_git_cliff_config,
+    restore_changelog_preamble,
     update_registry_revision_arg,
     update_template_changes,
 )
@@ -277,3 +279,45 @@ def test_git_cliff_config_renders_prettier_spaced_release_sections(
     assert "## 1.0.1-aio.1 - " in text  # nosec B101
     assert "\n\n### Maintenance\n\n- Bump app to 1.0.1\n" in text  # nosec B101
     assert "\n\n\n" not in text  # nosec B101
+
+
+ALPHA_PREAMBLE = """# Alpha Changelog
+
+Alpha releases are testing builds for `sure-aio-alpha`.
+
+"""
+
+
+def test_prepend_keeps_a_changelog_s_own_title(tmp_path: Path) -> None:
+    changelog = tmp_path / "CHANGELOG.alpha.md"
+    released = "## 1.0.0-alpha.1-aio.1 - 2026-11-01\n\n- Old.\n"
+    changelog.write_text(ALPHA_PREAMBLE + released)
+    preamble = changelog_preamble(changelog)
+    # What `git cliff --prepend` leaves when its header differs from the file's.
+    changelog.write_text(
+        "# Changelog\n\nAll notable changes to this project will be documented in "
+        "this file.\n\n## 1.0.0-alpha.2-aio.1 - 2026-11-28\n\n### Fixes\n\n- New.\n\n"
+        + changelog.read_text()
+    )
+
+    assert restore_changelog_preamble(changelog, preamble)  # nosec B101
+    normalize_markdown_changelog(changelog)
+
+    text = changelog.read_text()
+    assert text.startswith(ALPHA_PREAMBLE)  # nosec B101
+    assert "# Changelog" not in text  # nosec B101
+    newer = text.index("## 1.0.0-alpha.2-aio.1")
+    assert newer < text.index("## 1.0.0-alpha.1-aio.1")  # nosec B101
+    assert text.count("# Alpha Changelog") == 1  # nosec B101
+
+
+def test_default_header_changelog_is_left_alone(tmp_path: Path) -> None:
+    changelog = tmp_path / "CHANGELOG.md"
+    header = (
+        "# Changelog\n\nAll notable changes to this project will be documented in "
+        "this file.\n\n"
+    )
+    changelog.write_text(header + "## v1.0.0-aio.2 - 2026-11-28\n\n- New.\n")
+
+    assert not restore_changelog_preamble(changelog, header)  # nosec B101
+    assert changelog.read_text().startswith(header + "## v1.0.0-aio.2")  # nosec B101

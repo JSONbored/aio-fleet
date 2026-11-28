@@ -49,8 +49,10 @@ from aio_fleet.change_scope import (
 from aio_fleet.changelog import (
     build_release_plan,
     component_config,
+    changelog_preamble,
     normalize_markdown_changelog,
     release_section_exists,
+    restore_changelog_preamble,
     update_registry_revision_arg,
     update_template_changes,
     write_temp_git_cliff_config,
@@ -3439,6 +3441,7 @@ def cmd_release_prepare(args: argparse.Namespace) -> int:
         release_suffix=plan.release_suffix,
         release_tag_prefix=plan.release_tag_prefix,
     )
+    preamble = changelog_preamble(plan.changelog_path)
     commands = []
     if not release_section_exists(plan.version, plan.changelog_path):
         commands.append(
@@ -3492,6 +3495,7 @@ def cmd_release_prepare(args: argparse.Namespace) -> int:
             print(result.stderr, file=sys.stderr, end="")
         if result.returncode != 0:
             return result.returncode
+    restore_changelog_preamble(plan.changelog_path, preamble)
     normalize_markdown_changelog(plan.changelog_path)
     if update_registry_revision_arg(plan):
         print(
