@@ -11,7 +11,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from aio_fleet.manifest import RepoConfig
-from aio_fleet.registry import compute_registry_tags
+from aio_fleet.registry import RegistryTagSet, compute_registry_tags
 from aio_fleet.trunk_overlay import copy_trunk_overlay
 
 _SECRET_ENV_EXACT = {
@@ -541,8 +541,25 @@ def registry_publish_command(
         command.extend(["--tag", tag])
     for annotation in _component_oci_annotations(repo, component):
         command.extend(["--annotation", annotation])
+    for label in _published_oci_labels(tags, sha=sha):
+        command.extend(["--label", label])
     command.append(str(component_config.get("context", ".")))
     return command
+
+
+def _published_oci_labels(tags: RegistryTagSet, *, sha: str) -> list[str]:
+    """Version labels for the pushed image config.
+
+    An app image inherits every label of the upstream image it is built on, so
+    without these `org.opencontainers.image.version` names the base image's
+    version (simplelogin-aio showed Ubuntu's `22.04`). A publish that is not a
+    release carries the upstream version it packages.
+    """
+    labels = [f"org.opencontainers.image.revision={sha}"]
+    version = tags.release_package_tag or tags.upstream_version
+    if version:
+        labels.append(f"org.opencontainers.image.version={version}")
+    return labels
 
 
 def _component_config(repo: RepoConfig, component: str) -> dict[str, object]:

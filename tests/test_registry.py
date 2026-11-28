@@ -1062,6 +1062,39 @@ def test_registry_publish_command_adds_oci_source_annotations() -> None:
     )
 
 
+def test_registry_publish_command_labels_the_aio_version(monkeypatch) -> None:
+    repo = load_manifest(ROOT / "fleet.yml").repo("simplelogin-aio")
+    monkeypatch.setattr(
+        registry, "_read_component_upstream_version", lambda *_: "v4.83.7"
+    )
+    monkeypatch.setattr(
+        registry, "_release_package_tag", lambda *_args, **_kwargs: "v4.83.7-aio.2"
+    )
+
+    command = registry_publish_command(repo, sha="e" * 40)
+
+    labels = [
+        command[index + 1] for index, arg in enumerate(command) if arg == "--label"
+    ]
+    assert labels == [  # nosec B101
+        f"org.opencontainers.image.revision={'e' * 40}",
+        "org.opencontainers.image.version=v4.83.7-aio.2",
+    ]
+    assert command[-1] == "."  # nosec B101
+
+
+def test_unreleased_publish_labels_the_upstream_version(monkeypatch) -> None:
+    repo = load_manifest(ROOT / "fleet.yml").repo("simplelogin-aio")
+    monkeypatch.setattr(
+        registry, "_read_component_upstream_version", lambda *_: "v4.83.7"
+    )
+    monkeypatch.setattr(registry, "_release_package_tag", lambda *_args, **_kwargs: "")
+
+    command = registry_publish_command(repo, sha="f" * 40)
+
+    assert "org.opencontainers.image.version=v4.83.7" in command  # nosec B101
+
+
 def test_dockerhub_verification_uses_docker_imagetools_first(monkeypatch) -> None:
     seen_commands: list[list[str]] = []
     inspect_env = {"DOCKER_CONFIG": "/workspace/aio-fleet-docker"}
