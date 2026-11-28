@@ -3406,6 +3406,21 @@ def _release_reconcile_upstream_actions(
     return actions
 
 
+def _commits_after_changelog_section(repo_path: Path, changelog: Path) -> list[str]:
+    """Subjects of commits after the last one that touched `changelog`, other
+    than merge and release commits: changes a reused unreleased section cannot list."""
+    relative = str(changelog.relative_to(repo_path))
+    last = git(repo_path, "log", "-1", "--format=%H", "--", relative).strip()
+    if not last:
+        return []
+    subjects = git(repo_path, "log", "--no-merges", "--format=%s", f"{last}..HEAD")
+    return [
+        subject
+        for subject in subjects.splitlines()
+        if subject.strip() and not subject.startswith("chore(release)")
+    ]
+
+
 def cmd_release_prepare(args: argparse.Namespace) -> int:
     manifest = load_manifest(Path(args.manifest))
     repo = _repo_for_identifier(manifest, args.repo)
@@ -3439,6 +3454,20 @@ def cmd_release_prepare(args: argparse.Namespace) -> int:
                 str(plan.changelog_path),
             ]
         )
+    if not commands:
+        unrecorded = _commits_after_changelog_section(repo.path, plan.changelog_path)
+        if unrecorded:
+            message = (
+                f"{repo.name}: {plan.changelog_path.name} already has an unreleased "
+                f"{plan.version} section, but {len(unrecorded)} commit(s) landed after "
+                "it was written: "
+                + "; ".join(unrecorded[:10])
+                + ". Add them to the section or remove it so git-cliff regenerates it."
+            )
+            if not args.dry_run:
+                print(message, file=sys.stderr)
+                return 1
+            print(f"warning: {message}")
     if args.dry_run:
         print(f"{repo.name}: would prepare release {plan.version}")
         if commands:
