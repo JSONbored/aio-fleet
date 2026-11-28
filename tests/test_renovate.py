@@ -40,13 +40,31 @@ def test_renovate_config_is_central_low_noise_policy() -> None:
     assert config["dependencyDashboard"] is True  # nosec B101
     assert config["dependencyDashboardAutoclose"] is True  # nosec B101
     assert config["timezone"] == "America/Phoenix"  # nosec B101
-    assert config["schedule"] == ["* 2-6 * * 1"]  # nosec B101
+    # The workflow cron is the schedule; GitHub starts it hours late, so an inner
+    # window made every run since 2026-08-31 skip all branch work.
+    assert config["schedule"] == ["at any time"]  # nosec B101
+    assert config["osvVulnerabilityAlerts"] is True  # nosec B101
     assert config["updateNotScheduled"] is False  # nosec B101
     assert config["prConcurrentLimit"] == 2  # nosec B101
     assert config["branchConcurrentLimit"] == 2  # nosec B101
     assert config["prHourlyLimit"] == 1  # nosec B101
     assert config["commitHourlyLimit"] == 2  # nosec B101
-    assert "dockerfile" not in config["enabledManagers"]  # nosec B101
+    assert "dockerfile" in config["enabledManagers"]  # nosec B101
+    docker_rules = [
+        rule
+        for rule in config["packageRules"]
+        if rule.get("matchManagers") == ["dockerfile"]
+    ]
+    assert docker_rules[0] == {**docker_rules[0], "enabled": False}  # nosec B101
+    assert "matchPackageNames" not in docker_rules[0]  # nosec B101
+    assert docker_rules[1]["matchPackageNames"] == [  # nosec B101
+        "ubuntu",
+        "debian",
+        "alpine",
+        "node",
+        "python",
+    ]
+    assert config["packageRules"][-1]["matchUpdateTypes"] == ["major"]  # nosec B101
     assert "docker-compose" not in config["enabledManagers"]  # nosec B101
 
 

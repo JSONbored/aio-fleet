@@ -29,7 +29,7 @@
   "dependencyDashboardAutoclose": true,
   "dependencyDashboardTitle": "Dependency Dashboard",
   "timezone": "America/Phoenix",
-  "schedule": ["* 2-6 * * 1"],
+  "schedule": ["at any time"],
   "updateNotScheduled": false,
   "minimumReleaseAge": "3 days",
   "prConcurrentLimit": 2,
@@ -37,12 +37,14 @@
   "prHourlyLimit": 1,
   "commitHourlyLimit": 2,
   "rebaseWhen": "conflicted",
+  "osvVulnerabilityAlerts": true,
   "enabledManagers": [
     "github-actions",
     "pep621",
     "pip_requirements",
     "pip_setup",
-    "npm"
+    "npm",
+    "dockerfile"
   ],
   "ignorePaths": [
     "**/.trunk/**",
@@ -69,6 +71,20 @@
       "description": "Group JavaScript dependencies where app repos carry package manifests.",
       "matchManagers": ["npm"],
       "groupName": "javascript dependencies",
+      "semanticCommitType": "chore",
+      "semanticCommitScope": "deps"
+    },
+    {
+      "description": "Dockerfiles: the upstream monitor owns every app and upstream image pin, so Renovate stays off them.",
+      "matchManagers": ["dockerfile"],
+      "enabled": false
+    },
+    {
+      "description": "Dockerfiles: refresh only plain OS and runtime base images, which no upstream monitor tracks, so their security fixes land.",
+      "matchManagers": ["dockerfile"],
+      "matchPackageNames": ["ubuntu", "debian", "alpine", "node", "python"],
+      "enabled": true,
+      "groupName": "base images",
       "semanticCommitType": "chore",
       "semanticCommitScope": "deps"
     },

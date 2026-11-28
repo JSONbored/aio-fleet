@@ -2737,6 +2737,80 @@ repos:
     }
 
 
+def test_release_prepare_refuses_a_reused_section_missing_later_commits(
+    tmp_path: Path, monkeypatch, capsys
+) -> None:
+    repo_path = tmp_path / "mem0-aio"
+    repo_path.mkdir()
+    manifest = tmp_path / "fleet.yml"
+    manifest.write_text(f"""
+owner: JSONbored
+repos:
+  mem0-aio:
+    path: {repo_path}
+    public: true
+    app_slug: mem0-aio
+    image_name: jsonbored/mem0-aio
+    docker_cache_scope: mem0-aio-image
+    pytest_image_tag: mem0-aio:pytest
+    github_repo: JSONbored/mem0-aio
+    publish_profile: changelog-version
+""")
+    (repo_path / "Dockerfile").write_text("ARG UPSTREAM_VERSION=v2.2.1\n")
+    (repo_path / "CHANGELOG.md").write_text(
+        "# Changelog\n\n## v2.2.1-aio.1 - 2026-11-24\n\n### Fixes\n\n- Old fix\n"
+    )
+    (repo_path / "mem0-aio.xml").write_text(
+        "<Container><Changes>old</Changes></Container>\n"
+    )
+    _git(repo_path, "init")
+    _git(repo_path, "config", "user.email", "tests@example.invalid")
+    _git(repo_path, "config", "user.name", "aio-fleet tests")
+    _git(repo_path, "config", "commit.gpgsign", "false")
+    _git(repo_path, "add", ".")
+    _git(repo_path, "commit", "-m", "chore(release): v2.2.1-aio.1")
+    (repo_path / "serve.py").write_text("print('mcp')\n")
+    _git(repo_path, "add", "serve.py")
+    _git(repo_path, "commit", "-m", "feat: serve MCP alone on port 8766")
+
+    def fail_run(command: list[str], **_kwargs):
+        raise AssertionError(f"git-cliff should not run: {command}")
+
+    monkeypatch.setattr(cli, "_run", fail_run)
+    monkeypatch.setattr(
+        cli,
+        "build_release_plan",
+        lambda repo, component=None: SimpleNamespace(
+            version="v2.2.1-aio.1",
+            changelog_path=repo.path / "CHANGELOG.md",
+            release_suffix="aio",
+            release_tag_prefix="",
+            registry_revision_path=None,
+            xml_paths=[repo.path / "mem0-aio.xml"],
+        ),
+    )
+    args = Namespace(
+        manifest=str(manifest),
+        repo="mem0-aio",
+        repo_path=None,
+        component=None,
+        dry_run=False,
+    )
+
+    assert cli.cmd_release_prepare(args) == 1  # nosec B101
+    error = capsys.readouterr().err
+    assert "already has an unreleased v2.2.1-aio.1 section" in error  # nosec B101
+    assert "feat: serve MCP alone on port 8766" in error  # nosec B101
+    assert "chore(release)" not in error  # nosec B101
+    assert (
+        "<Changes>old</Changes>" in (repo_path / "mem0-aio.xml").read_text()
+    )  # nosec B101
+
+    args.dry_run = True
+    assert cli.cmd_release_prepare(args) == 0  # nosec B101
+    assert "warning:" in capsys.readouterr().out  # nosec B101
+
+
 def test_release_prepare_emits_authoritative_version_to_github_output(
     tmp_path: Path,
 ) -> None:
