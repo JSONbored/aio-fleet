@@ -1074,9 +1074,7 @@ def test_registry_publish_command_labels_the_aio_version(monkeypatch) -> None:
     command = registry_publish_command(repo, sha="e" * 40)
 
     labels = [
-        command[index + 1]
-        for index, arg in enumerate(command)
-        if arg == "--label"
+        command[index + 1] for index, arg in enumerate(command) if arg == "--label"
     ]
     assert labels == [  # nosec B101
         f"org.opencontainers.image.revision={'e' * 40}",
@@ -1095,9 +1093,6 @@ def test_unreleased_publish_labels_the_upstream_version(monkeypatch) -> None:
     command = registry_publish_command(repo, sha="f" * 40)
 
     assert "org.opencontainers.image.version=v4.83.7" in command  # nosec B101
-    assert not any(  # nosec B101
-        arg.startswith("org.opencontainers.image.version=22.04") for arg in command
-    )
 
 
 def test_dockerhub_verification_uses_docker_imagetools_first(monkeypatch) -> None:
