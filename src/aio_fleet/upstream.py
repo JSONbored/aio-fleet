@@ -1133,6 +1133,11 @@ def is_prerelease_suffix(suffix: str) -> bool:
 
 
 def prerelease_channel_matches(value: str, channel: str) -> bool:
+    """Whether a prerelease's label (alpha in 1.2.3-alpha.4) is one the channel names.
+
+    A channel names one label or several separated by `|` (`alpha|rc`), so a lane
+    that follows an upstream's prereleases keeps following it when the upstream
+    moves from alphas to a release candidate on the same version."""
     match = SEMVER_RE.match(value)
     if not match:
         return False
@@ -1140,7 +1145,8 @@ def prerelease_channel_matches(value: str, channel: str) -> bool:
     if not suffix:
         return False
     label = suffix.split(".", 1)[0].split("-", 1)[0].lower()
-    return label == channel.lower()
+    labels = {part.strip().lower() for part in channel.split("|") if part.strip()}
+    return label in labels
 
 
 def prerelease_sort_key(prerelease: str) -> tuple[tuple[int, object], ...]:
