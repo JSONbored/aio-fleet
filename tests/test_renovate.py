@@ -44,6 +44,9 @@ def test_renovate_config_is_central_low_noise_policy() -> None:
     # window made every run since 2026-08-31 skip all branch work.
     assert config["schedule"] == ["at any time"]  # nosec B101
     assert config["osvVulnerabilityAlerts"] is True  # nosec B101
+    # The app token cannot write commit statuses; a status write returns 403
+    # integration-unauthorized and Renovate aborts the repository before opening PRs.
+    assert set(config["statusCheckNames"].values()) == {None}  # nosec B101
     assert config["updateNotScheduled"] is False  # nosec B101
     assert config["prConcurrentLimit"] == 2  # nosec B101
     assert config["branchConcurrentLimit"] == 2  # nosec B101
