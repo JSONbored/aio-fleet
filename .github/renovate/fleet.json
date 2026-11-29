@@ -32,6 +32,12 @@
   "schedule": ["at any time"],
   "updateNotScheduled": false,
   "minimumReleaseAge": "3 days",
+  "statusCheckNames": {
+    "artifactError": null,
+    "configValidation": null,
+    "mergeConfidence": null,
+    "minimumReleaseAge": null
+  },
   "prConcurrentLimit": 2,
   "branchConcurrentLimit": 2,
   "prHourlyLimit": 1,
