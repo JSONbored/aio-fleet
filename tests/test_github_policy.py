@@ -1,7 +1,10 @@
 from __future__ import annotations
 
+import re
 from pathlib import Path
 from typing import Any
+
+import yaml
 
 from aio_fleet import github_policy
 
@@ -571,3 +574,37 @@ def test_infra_uses_rulesets_for_app_bound_required_checks() -> None:
     assert "integration_id = lookup(" in main_tf  # nosec B101
     assert 'dynamic "required_status_checks"' in main_tf  # nosec B101
     assert "length(each.value.required_check_app_ids) == 0" in main_tf  # nosec B101
+
+
+def test_registry_publish_gate_is_evidence_not_a_reviewer() -> None:
+    root = Path(__file__).resolve().parents[1]
+    main_tf = (root / "infra/github/main.tf").read_text()
+    start = main_tf.index('resource "github_repository_environment" "registry_publish"')
+    block = main_tf[start : main_tf.index("\n}\n", start)]
+
+    assert "reviewers" not in block  # nosec B101
+    assert re.search(r"can_admins_bypass\s*=\s*false", block)  # nosec B101
+    assert re.search(r"protected_branches\s*=\s*true", block)  # nosec B101
+    assert re.search(r"custom_branch_policies\s*=\s*false", block)  # nosec B101
+
+    # With no reviewer, the evidence is the same run's validation of the commit:
+    # every job that deploys to the environment requires it.
+    workflow = yaml.safe_load(
+        (root / ".github/workflows/control-plane.yml").read_text()
+    )
+    gated = {
+        name: job
+        for name, job in workflow["jobs"].items()
+        if (job.get("environment") or {}).get("name") == "registry-publish"
+    }
+    assert set(gated) == {  # nosec B101
+        "manual-registry-publish",
+        "poll-registry-publish",
+    }
+    assert (  # nosec B101
+        "needs.control-plane.outputs.manual_control_check_outcome == 'success'"
+        in gated["manual-registry-publish"]["if"]
+    )
+    assert (  # nosec B101
+        "needs.poll-checks.result == 'success'" in gated["poll-registry-publish"]["if"]
+    )

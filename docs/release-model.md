@@ -57,9 +57,11 @@ for central validation (a publish-disabled poll-check target via `aio-fleet
 workflow upstream-poll-targets`), so the `aio-fleet / required` check completes
 in that run instead of waiting for the best-effort hourly poll cron, which
 GitHub frequently delays or drops. Only the monitor's own trusted, signed PRs
-are queued this way and every queued target is publish-disabled, so the
-protected registry-publish gate is never reached automatically — publishing
-stays gated and operator-driven.
+are queued this way and every queued target is publish-disabled, so an
+upstream PR never publishes. Publishing happens only for a release commit on
+`main`, after the same run's validation of that commit succeeded; the
+`registry-publish` environment admits only protected branches and has no human
+reviewer.
 
 `aio-fleet registry publish` and `aio-fleet registry verify` compute the tag set
 from `.aio-fleet.yml` and the release commit. Docker Hub tag verification uses
