@@ -187,6 +187,45 @@ def test_release_tag_alias_names_releases_by_the_matching_tag(monkeypatch) -> No
     assert reasons["v2026.11.30-rc.1"] == "outside-alpha-channel"  # nosec B101
 
 
+
+def test_a_prerelease_lane_follows_its_upstream_into_a_release_candidate(
+    monkeypatch,
+) -> None:
+    releases = [
+        {"tag_name": "v2026.11.30-rc.1", "prerelease": True},
+        {"tag_name": "v2026.11.25-alpha", "prerelease": True},
+        {"tag_name": "v2026.11.28-beta", "prerelease": True},
+    ]
+    tags = [
+        {"name": "v2026.11.30-rc.1", "commit": {"sha": "r1"}},
+        {"name": "v0.7.7-rc.1", "commit": {"sha": "r1"}},
+        {"name": "v2026.11.25-alpha", "commit": {"sha": "c10"}},
+        {"name": "v0.7.7-alpha.10", "commit": {"sha": "c10"}},
+    ]
+    monkeypatch.setattr(
+        upstream,
+        "_github_list",
+        lambda _repo, resource: releases if resource == "releases" else tags,
+    )
+
+    candidates, skipped = upstream.github_release_candidates_result(
+        "we-promise/sure",
+        stable_only=False,
+        prerelease_channel="alpha|rc",
+        strip_prefix="v",
+        tag_alias=r"^v\d+\.\d+\.\d+-(alpha|rc)\.\d+$",
+    )
+
+    assert [candidate.version for candidate in candidates] == [  # nosec B101
+        "0.7.7-rc.1",
+        "0.7.7-alpha.10",
+    ]
+    reasons = {item["tag"]: item["reason"] for item in skipped}
+    assert reasons["v2026.11.28-beta"] == "outside-alpha|rc-channel"  # nosec B101
+    assert upstream.prerelease_channel_matches("v0.7.7-rc.1", "alpha | rc")  # nosec B101
+    assert not upstream.prerelease_channel_matches("v0.7.7", "alpha|rc")  # nosec B101
+
+
 def test_release_candidates_keep_release_names_without_an_alias(monkeypatch) -> None:
     monkeypatch.setattr(
         upstream,
