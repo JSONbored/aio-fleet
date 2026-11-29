@@ -48,6 +48,12 @@ def test_renovate_config_is_central_low_noise_policy() -> None:
     # The app token cannot write commit statuses; a status write returns 403
     # integration-unauthorized and Renovate aborts the repository before opening PRs.
     assert set(config["statusCheckNames"].values()) == {None}  # nosec B101
+    pinned = [
+        rule
+        for rule in config["packageRules"]
+        if rule.get("matchPackageNames") == ["peter-evans/create-pull-request"]
+    ]
+    assert pinned and pinned[0]["enabled"] is False  # nosec B101
     assert config["updateNotScheduled"] is False  # nosec B101
     assert config["prConcurrentLimit"] == 2  # nosec B101
     assert config["branchConcurrentLimit"] == 2  # nosec B101
