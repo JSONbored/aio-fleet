@@ -51,6 +51,41 @@ def normalize_markdown_changelog(changelog: Path) -> None:
     changelog.write_text("\n".join(final).rstrip() + "\n")
 
 
+
+def changelog_preamble(changelog: Path) -> str:
+    """The text above a changelog's first release section."""
+    if not changelog.exists():
+        return ""
+    text = changelog.read_text()
+    match = re.search(r"^## ", text, re.MULTILINE)
+    return text[: match.start()] if match else text
+
+
+def restore_changelog_preamble(changelog: Path, preamble: str) -> bool:
+    """Put a changelog's own title and intro back above the sections git-cliff added.
+
+    `git cliff --prepend` removes only a header equal to its configured one, so a
+    changelog with a title of its own (the Sure alpha lane's "# Alpha Changelog")
+    came back with a second, generic "# Changelog" header above the new section
+    and its real title below it.
+    """
+    if not preamble.strip():
+        return False
+    text = changelog.read_text()
+    if text.startswith(preamble):
+        return False
+    index = text.find(preamble)
+    if index < 0:
+        return False
+    head = text[:index]
+    first_section = re.search(r"^## ", head, re.MULTILINE)
+    added = head[first_section.start() :] if first_section else ""
+    rest = text[index + len(preamble) :]
+    parts = [preamble.strip("\n"), added.strip("\n"), rest.strip("\n")]
+    changelog.write_text("\n\n".join(part for part in parts if part) + "\n")
+    return True
+
+
 @dataclass(frozen=True)
 class ReleasePlan:
     version: str

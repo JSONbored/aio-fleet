@@ -11,7 +11,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from aio_fleet.manifest import RepoConfig
-from aio_fleet.registry import compute_registry_tags
+from aio_fleet.registry import RegistryTagSet, compute_registry_tags
 from aio_fleet.trunk_overlay import copy_trunk_overlay
 
 _SECRET_ENV_EXACT = {
@@ -541,8 +541,34 @@ def registry_publish_command(
         command.extend(["--tag", tag])
     for annotation in _component_oci_annotations(repo, component):
         command.extend(["--annotation", annotation])
+    for label in _published_oci_labels(repo, component, tags, sha=sha):
+        command.extend(["--label", label])
     command.append(str(component_config.get("context", ".")))
     return command
+
+
+def _published_oci_labels(
+    repo: RepoConfig, component: str, tags: RegistryTagSet, *, sha: str
+) -> list[str]:
+    """Identity and version labels for the pushed image config.
+
+    An app image inherits every label of the upstream image it is built on, so
+    without these the labels name the base image: simplelogin-aio showed
+    Ubuntu's `22.04` as its version, and mem0-aio's title read `ubuntu`. A
+    publish that is not a release carries the upstream version it packages.
+    """
+    source, description = _component_oci_identity(repo, component)
+    title = (tags.dockerhub or tags.ghcr or [repo.name])[0].split(":", 1)[0]
+    labels = [
+        f"org.opencontainers.image.title={title.rsplit('/', 1)[-1]}",
+        f"org.opencontainers.image.source={source}",
+        f"org.opencontainers.image.description={description}",
+        f"org.opencontainers.image.revision={sha}",
+    ]
+    version = tags.release_package_tag or tags.upstream_version
+    if version:
+        labels.append(f"org.opencontainers.image.version={version}")
+    return labels
 
 
 def _component_config(repo: RepoConfig, component: str) -> dict[str, object]:
@@ -554,7 +580,7 @@ def _component_config(repo: RepoConfig, component: str) -> dict[str, object]:
     return {}
 
 
-def _component_oci_annotations(repo: RepoConfig, component: str) -> list[str]:
+def _component_oci_identity(repo: RepoConfig, component: str) -> tuple[str, str]:
     config = _component_config(repo, component)
     source = str(
         config.get("oci_source", "") or f"https://github.com/{repo.github_repo}"
@@ -565,6 +591,11 @@ def _component_oci_annotations(repo: RepoConfig, component: str) -> list[str]:
         or repo.get("image_description", "")
         or f"{repo.name} container image"
     ).strip()
+    return source, description
+
+
+def _component_oci_annotations(repo: RepoConfig, component: str) -> list[str]:
+    source, description = _component_oci_identity(repo, component)
     annotations = [
         f"index:org.opencontainers.image.source={source}",
         f"index:org.opencontainers.image.description={description}",

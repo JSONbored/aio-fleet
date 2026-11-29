@@ -49,8 +49,10 @@ from aio_fleet.change_scope import (
 from aio_fleet.changelog import (
     build_release_plan,
     component_config,
+    changelog_preamble,
     normalize_markdown_changelog,
     release_section_exists,
+    restore_changelog_preamble,
     update_registry_revision_arg,
     update_template_changes,
     write_temp_git_cliff_config,
@@ -3439,6 +3441,7 @@ def cmd_release_prepare(args: argparse.Namespace) -> int:
         release_suffix=plan.release_suffix,
         release_tag_prefix=plan.release_tag_prefix,
     )
+    preamble = changelog_preamble(plan.changelog_path)
     commands = []
     if not release_section_exists(plan.version, plan.changelog_path):
         commands.append(
@@ -3492,6 +3495,7 @@ def cmd_release_prepare(args: argparse.Namespace) -> int:
             print(result.stderr, file=sys.stderr, end="")
         if result.returncode != 0:
             return result.returncode
+    restore_changelog_preamble(plan.changelog_path, preamble)
     normalize_markdown_changelog(plan.changelog_path)
     if update_registry_revision_arg(plan):
         print(
@@ -5336,11 +5340,21 @@ def _nanoclaw_component_pack(repo: str, *, image_name: str) -> OnboardingPack:
                     "ONECLI_API_KEY",
                     "CONTAINER_IMAGE",
                     "CONTAINER_IMAGE_BASE",
-                    "CONTAINER_TIMEOUT",
-                    "IDLE_TIMEOUT",
-                    "CONTAINER_MAX_OUTPUT_SIZE",
-                    "MAX_MESSAGES_PER_PROMPT",
-                    "MAX_CONCURRENT_CONTAINERS",
+                    "DEFAULT_AGENT_PROVIDER",
+                    "NANOCLAW_DEFAULT_MODEL",
+                    "NANOCLAW_FAST_MODE",
+                    "CONTAINER_CPU_LIMIT",
+                    "CONTAINER_MEMORY_LIMIT",
+                    "CONTAINER_PIDS_LIMIT",
+                    "NANOCLAW_EGRESS_LOCKDOWN",
+                    "NANOCLAW_EGRESS_NETWORK",
+                    "NANOCLAW_GATEWAY_READ_ONLY_HOSTS",
+                    "NANOCLAW_GATEWAY_UNCREDENTIALED_READS",
+                    "NANOCLAW_ABSOLUTE_CEILING_MS",
+                    "NANOCLAW_CLAIM_STUCK_MS",
+                    "WEBHOOK_HOST",
+                    "WEBHOOK_PORT",
+                    "NANOCLAW_TEMPLATES_DIR",
                     "LOG_LEVEL",
                 ],
             },
