@@ -1077,6 +1077,10 @@ def test_registry_publish_command_labels_the_aio_version(monkeypatch) -> None:
         command[index + 1] for index, arg in enumerate(command) if arg == "--label"
     ]
     assert labels == [  # nosec B101
+        "org.opencontainers.image.title=simplelogin-aio",
+        "org.opencontainers.image.source=https://github.com/JSONbored/simplelogin-aio",
+        "org.opencontainers.image.description="
+        "Unraid-first AIO wrapper image for SimpleLogin",
         f"org.opencontainers.image.revision={'e' * 40}",
         "org.opencontainers.image.version=v4.83.7-aio.2",
     ]
