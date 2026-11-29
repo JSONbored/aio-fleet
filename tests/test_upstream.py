@@ -213,7 +213,9 @@ def test_a_prerelease_lane_follows_its_upstream_into_a_release_candidate(
         stable_only=False,
         prerelease_channel="alpha|rc",
         strip_prefix="v",
-        tag_alias=r"^v\d+\.\d+\.\d+-(alpha|rc)\.\d+$",
+        # A three-digit major at most: upstream's date-named alias (v2026.11.30-rc.1)
+        # is shaped like semver too, and must never name the release.
+        tag_alias=r"^v\d{1,3}\.\d+\.\d+-(alpha|rc)\.\d+$",
     )
 
     assert [candidate.version for candidate in candidates] == [  # nosec B101
