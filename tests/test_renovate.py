@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import re
 from pathlib import Path
 
 import yaml
@@ -91,8 +92,9 @@ def test_renovate_workflow_runs_weekly_with_app_token() -> None:
     assert "AIO_FLEET_APP_PRIVATE_KEY" in resolve["env"]  # nosec B101
     assert "github_app --fallback-env GITHUB_TOKEN" in resolve["run"]  # nosec B101
     assert "RENOVATE_DRY_RUN=full" in runtime["run"]  # nosec B101
-    assert renovate["uses"] == (  # nosec B101
-        "renovatebot/github-action@693b9ef15eec82123529a37c782242f091365961"
+    # Pinned to a full commit SHA; which commit is Renovate's to move, not this test's.
+    assert re.fullmatch(  # nosec B101
+        r"renovatebot/github-action@[0-9a-f]{40}", renovate["uses"]
     )
     assert renovate["with"]["configurationFile"] == (  # nosec B101
         ".github/renovate/fleet.json"
