@@ -60,6 +60,12 @@
   ],
   "packageRules": [
     {
+      "description": "aio-fleet allows this action only at the SHA in its selected-actions policy; a bump stops every control-plane run at startup.",
+      "matchManagers": ["github-actions"],
+      "matchPackageNames": ["peter-evans/create-pull-request"],
+      "enabled": false
+    },
+    {
       "description": "Group GitHub Actions updates so workflow pin churn stays reviewable.",
       "matchManagers": ["github-actions"],
       "groupName": "github actions",
