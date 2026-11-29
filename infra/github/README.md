@@ -60,8 +60,9 @@ The module currently manages:
 Secret values are not managed. `AIO_FLEET_BOT_TOKEN` is declared for
 `awesome-unraid`, and the CLI can verify that the secret exists. The
 `registry-publish` environment should hold the narrow Docker Hub publish token
-as `DOCKERHUB_PUBLISH_TOKEN`; OpenTofu manages the required-reviewer gate, not
-the secret value.
+as `DOCKERHUB_PUBLISH_TOKEN`; OpenTofu manages the environment's protected-branch
+policy, not the secret value. The environment has no required reviewer: a publish
+job reaches it only from `main` and only after the same run validated the commit.
 
 ## Action Allowlist Model
 

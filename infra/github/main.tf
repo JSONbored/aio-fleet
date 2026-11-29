@@ -127,15 +127,14 @@ resource "github_actions_repository_permissions" "aio" {
   }
 }
 
+# The publish gate is evidence, not a person: a job deploys here only from a protected branch (main), and both
+# publish jobs in control-plane.yml run only after the same run's validation of that exact commit succeeded
+# (`manual_control_check_outcome == 'success'`, `poll-checks` success). Only repository writers can dispatch.
+# No required reviewer: the owner's one manual act is Tailnet Lock (subnet-ops AGENTS.md).
 resource "github_repository_environment" "registry_publish" {
-  repository          = github_repository.aio["aio-fleet"].name
-  environment         = "registry-publish"
-  can_admins_bypass   = false
-  prevent_self_review = true
-
-  reviewers {
-    users = var.registry_publish_environment_reviewers
-  }
+  repository        = github_repository.aio["aio-fleet"].name
+  environment       = "registry-publish"
+  can_admins_bypass = false
 
   deployment_branch_policy {
     protected_branches     = true
