@@ -48,8 +48,8 @@ from aio_fleet.change_scope import (
 )
 from aio_fleet.changelog import (
     build_release_plan,
-    component_config,
     changelog_preamble,
+    component_config,
     normalize_markdown_changelog,
     release_section_exists,
     restore_changelog_preamble,
@@ -2438,6 +2438,15 @@ def cmd_registry_publish(args: argparse.Namespace) -> int:
         print(" ".join(shlex.quote(part) for part in command))
         return 0
     tags = compute_registry_tags(repo, sha=sha, component=args.component)
+    if not tags.all_tags:
+        # A registry-only component whose current release was published at its
+        # own commit has no tag to push at a later commit; buildx would refuse
+        # an untagged push and fail the whole publish.
+        label = (
+            repo.name if args.component == "aio" else f"{repo.name}:{args.component}"
+        )
+        print(f"{label}: registry=nothing-to-publish (no tags at {sha[:12]})")
+        return 0
     if not getattr(args, "force", False):
         existing_failures = verify_registry_tags(tags.all_tags)
         if not existing_failures and _registry_tags_match_sha_digest(tags.all_tags):

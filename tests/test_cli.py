@@ -3998,6 +3998,41 @@ def test_registry_publish_skips_when_tags_are_current(
     )  # nosec B101
 
 
+def test_registry_publish_skips_a_component_with_no_tags(
+    tmp_path: Path, monkeypatch, capsys
+) -> None:
+    manifest, repo_path = _write_minimal_manifest(tmp_path)
+    monkeypatch.setattr(
+        cli,
+        "_run_streaming",
+        lambda *_args, **_kwargs: (_ for _ in ()).throw(
+            AssertionError("an untagged push must not run")
+        ),
+    )
+    monkeypatch.setattr(
+        cli,
+        "compute_registry_tags",
+        lambda *_args, **_kwargs: SimpleNamespace(all_tags=[], dockerhub=[], ghcr=[]),
+    )
+
+    result = cmd_registry_publish(
+        Namespace(
+            manifest=str(manifest),
+            repo="example-aio",
+            repo_path=str(repo_path),
+            sha="a" * 40,
+            component="aio",
+            dry_run=False,
+            force=False,
+        )
+    )
+
+    assert result == 0  # nosec B101
+    assert (  # nosec B101
+        "example-aio: registry=nothing-to-publish" in capsys.readouterr().out
+    )
+
+
 def test_registry_publish_fails_when_preserved_tag_changes(
     tmp_path: Path, monkeypatch, capsys
 ) -> None:
