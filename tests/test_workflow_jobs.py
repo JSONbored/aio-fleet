@@ -916,3 +916,78 @@ def test_checkout_refs_uses_bounded_single_branch_clone(
         "--filter=blob:none",
         "https://github.com/JSONbored/sure-aio.git",
     ]
+
+
+def _write_two_repo_upstream_manifest(tmp_path: Path) -> Path:
+    paths = {}
+    for repo in ("sure-aio", "infisical-aio"):
+        paths[repo] = tmp_path / "checkouts" / repo
+        paths[repo].mkdir(parents=True)
+    manifest = tmp_path / "fleet.yml"
+    manifest.write_text("owner: JSONbored\nrepos:\n" + "".join(f"""  {repo}:
+    path: {path}
+    public: true
+    app_slug: {repo}
+    image_name: jsonbored/{repo}
+    docker_cache_scope: {repo}
+    pytest_image_tag: {repo}:pytest
+""" for repo, path in paths.items()))
+    return manifest
+
+
+def _fake_monitor_run(failing: set[str]):
+    def fake_run(args, **_kwargs):
+        repo = args[args.index("--repo") + 1]
+        if repo in failing:
+            payload = {"repos": [{"repo": repo, "error": "upstream went away"}]}
+            return subprocess.CompletedProcess(args, 1, json.dumps(payload), "")
+        payload = {"repos": [{"repo": repo, "results": [], "actions": []}]}
+        return subprocess.CompletedProcess(args, 0, json.dumps(payload), "")
+
+    return fake_run
+
+
+def test_upstream_monitor_checkouts_keeps_going_past_one_repo_error(
+    monkeypatch, tmp_path: Path
+) -> None:
+    manifest = _write_two_repo_upstream_manifest(tmp_path)
+    output = tmp_path / "upstream-report.json"
+    _clear_secret_env(monkeypatch)
+    monkeypatch.setattr(
+        workflow_jobs.subprocess, "run", _fake_monitor_run({"sure-aio"})
+    )
+
+    report = workflow_jobs.upstream_monitor_checkouts(
+        manifest_path=manifest, output_path=output, mutate=True, dry_run=False
+    )
+
+    written = json.loads(output.read_text())
+    assert report["status"] == 0  # nosec B101
+    assert written["status"] == 0  # nosec B101
+    assert written["repo_errors"] == ["sure-aio"]  # nosec B101
+    by_repo = {item["repo"]: item for item in written["repos"]}
+    assert by_repo["sure-aio"]["error"] == "upstream went away"  # nosec B101
+    assert by_repo["infisical-aio"]["results"] == []  # nosec B101
+
+
+def test_upstream_monitor_checkouts_fails_when_no_repo_is_monitored(
+    monkeypatch, tmp_path: Path
+) -> None:
+    manifest = _write_two_repo_upstream_manifest(tmp_path)
+    output = tmp_path / "upstream-report.json"
+    _clear_secret_env(monkeypatch)
+    monkeypatch.setattr(
+        workflow_jobs.subprocess,
+        "run",
+        _fake_monitor_run({"sure-aio", "infisical-aio"}),
+    )
+
+    report = workflow_jobs.upstream_monitor_checkouts(
+        manifest_path=manifest, output_path=output, mutate=True, dry_run=False
+    )
+
+    assert report["status"] == 1  # nosec B101
+    assert json.loads(output.read_text())["repo_errors"] == [  # nosec B101
+        "sure-aio",
+        "infisical-aio",
+    ]

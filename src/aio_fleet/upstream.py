@@ -221,12 +221,18 @@ def _align_shared_release_digest_groups(
     ), indexes in grouped.items():
         if len(indexes) < 2:
             continue
-        candidates, skipped = github_release_candidates_result(
-            upstream_repo,
-            stable_only=stable_only,
-            prerelease_channel=prerelease_channel,
-            strip_prefix=strip_prefix,
-        )
+        try:
+            candidates, skipped = github_release_candidates_result(
+                upstream_repo,
+                stable_only=stable_only,
+                prerelease_channel=prerelease_channel,
+                strip_prefix=strip_prefix,
+            )
+        except NoMatchingReleasesError:
+            if not prerelease_channel:
+                raise
+            # Each component already reported its idle prerelease lane.
+            continue
         current_version = aligned[indexes[0]].current_version
         current_key = (
             version_sort_key(current_version)
@@ -338,6 +344,7 @@ def evaluate_monitor(repo: RepoConfig, config: dict[str, Any]) -> UpstreamMonito
     skipped_versions: tuple[dict[str, str], ...] = ()
     release_candidates: tuple[GitHubReleaseCandidate, ...] = ()
     skipped_release_candidates: tuple[dict[str, str], ...] = ()
+    channel_idle = False
 
     if source == "github-tags":
         latest_version = latest_github_tag(
@@ -346,29 +353,36 @@ def evaluate_monitor(repo: RepoConfig, config: dict[str, Any]) -> UpstreamMonito
             strip_prefix=str(config.get("version_strip_prefix", "")),
         )
     elif source == "github-releases":
-        if digest_key and digest_source and image:
-            release_candidates, skipped_release_candidates = (
-                github_release_candidates_result(
+        prerelease_channel = str(config.get("prerelease_channel", "")).strip()
+        try:
+            if digest_key and digest_source and image:
+                release_candidates, skipped_release_candidates = (
+                    github_release_candidates_result(
+                        str(config["repo"]),
+                        stable_only=bool(config.get("stable_only", True)),
+                        prerelease_channel=prerelease_channel,
+                        strip_prefix=str(config.get("version_strip_prefix", "")),
+                        tag_alias=str(config.get("release_tag_alias", "") or ""),
+                    )
+                )
+                latest_version = release_candidates[0].version
+                skipped_versions = skipped_github_release_report(
+                    skipped_release_candidates,
+                    latest_tag=release_candidates[0].tag,
+                )
+            else:
+                latest_version, skipped_versions = latest_github_release_result(
                     str(config["repo"]),
                     stable_only=bool(config.get("stable_only", True)),
-                    prerelease_channel=str(
-                        config.get("prerelease_channel", "")
-                    ).strip(),
+                    prerelease_channel=prerelease_channel,
                     strip_prefix=str(config.get("version_strip_prefix", "")),
-                    tag_alias=str(config.get("release_tag_alias", "") or ""),
                 )
-            )
-            latest_version = release_candidates[0].version
-            skipped_versions = skipped_github_release_report(
-                skipped_release_candidates,
-                latest_tag=release_candidates[0].tag,
-            )
-        else:
-            latest_version, skipped_versions = latest_github_release_result(
-                str(config["repo"]),
-                stable_only=bool(config.get("stable_only", True)),
-                prerelease_channel=str(config.get("prerelease_channel", "")).strip(),
-                strip_prefix=str(config.get("version_strip_prefix", "")),
+        except NoMatchingReleasesError:
+            if not prerelease_channel:
+                raise
+            channel_idle = True
+            skipped_versions = no_channel_releases_note(
+                current_version, prerelease_channel
             )
     elif source == "ghcr-tags":
         latest_version = latest_registry_tag(
@@ -387,7 +401,7 @@ def evaluate_monitor(repo: RepoConfig, config: dict[str, Any]) -> UpstreamMonito
     elif source != "manual":
         raise ValueError(f"{repo.name}: unsupported upstream monitor source: {source}")
 
-    if digest_key and digest_source and image:
+    if digest_key and digest_source and image and not channel_idle:
         if source == "github-releases" and release_candidates:
             latest_version, latest_digest, skipped_versions = (
                 release_with_resolvable_digest(
@@ -767,6 +781,23 @@ def _alias_release_candidates(
     return aliased
 
 
+class NoMatchingReleasesError(ValueError):
+    """No upstream release matches a lane's filters (stable, channel, alias)."""
+
+
+def no_channel_releases_note(
+    current_version: str, prerelease_channel: str
+) -> tuple[dict[str, str], ...]:
+    """The report note for a prerelease lane whose upstream has no matching release.
+
+    Upstreams delete or stop publishing prereleases once a stable release ships
+    (Sure removed every alpha and rc after 0.7.7). The lane then stays on its pin
+    instead of failing the whole fleet monitor."""
+    return (
+        {"version": current_version, "reason": f"no-{prerelease_channel}-releases"},
+    )
+
+
 def github_release_candidates_result(
     repo: str,
     *,
@@ -826,7 +857,7 @@ def github_release_candidates_result(
             repo, candidates, skipped, tag_alias=tag_alias, strip_prefix=strip_prefix
         )
     if not candidates:
-        raise ValueError(f"no matching GitHub releases found for {repo}")
+        raise NoMatchingReleasesError(f"no matching GitHub releases found for {repo}")
     return (
         tuple(
             sorted(
