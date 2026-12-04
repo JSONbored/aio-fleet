@@ -1328,3 +1328,92 @@ repos:
     pytest_image_tag: example-aio:pytest
 """)
     return manifest
+
+
+def _write_sure_alpha_manifest(tmp_path: Path, *, prerelease: bool) -> Path:
+    repo_path = tmp_path / "repo"
+    repo_path.mkdir()
+    (repo_path / "Dockerfile.alpha").write_text(
+        "ARG UPSTREAM_VERSION=0.7.7-rc.1\n" "ARG UPSTREAM_IMAGE_DIGEST=sha256:pinned\n"
+    )
+    lane = (
+        "        stable_only: false\n"
+        "        prerelease_channel: alpha|rc\n"
+        "        release_tag_alias: ^v\\d{1,3}\\.\\d+\\.\\d+-(alpha|rc)\\.\\d+$\n"
+        if prerelease
+        else "        stable_only: true\n"
+    )
+    manifest = tmp_path / "fleet.yml"
+    manifest.write_text(f"""
+owner: JSONbored
+repos:
+  sure-aio:
+    path: {repo_path}
+    public: true
+    app_slug: sure-aio
+    image_name: jsonbored/sure-aio
+    docker_cache_scope: sure-aio-image
+    pytest_image_tag: sure-aio:pytest
+    upstream_monitor:
+      - component: sure-alpha
+        name: Sure Alpha
+        source: github-releases
+        repo: we-promise/sure
+        image: we-promise/sure
+        digest_source: ghcr
+        dockerfile: Dockerfile.alpha
+        version_key: UPSTREAM_VERSION
+        version_strip_prefix: v
+        digest_key: UPSTREAM_IMAGE_DIGEST
+{lane}        strategy: pr
+""")
+    return manifest
+
+
+def _stable_only_sure_releases(monkeypatch) -> None:
+    # Sure deleted every alpha and rc once 0.7.7 shipped: only stable releases remain.
+    releases = [
+        {"tag_name": "v2026.11.30", "prerelease": False},
+        {"tag_name": "v0.7.6-hotfix.2", "prerelease": False},
+        {"tag_name": "v0.7.6", "prerelease": False},
+    ]
+    monkeypatch.setattr(
+        upstream,
+        "_github_list",
+        lambda _repo, resource: releases if resource == "releases" else [],
+    )
+
+
+def test_prerelease_lane_without_matching_releases_stays_on_its_pin(
+    tmp_path: Path, monkeypatch
+) -> None:
+    manifest = _write_sure_alpha_manifest(tmp_path, prerelease=True)
+    _stable_only_sure_releases(monkeypatch)
+
+    def no_registry(*_args, **_kwargs) -> str:
+        raise AssertionError("an idle prerelease lane must not resolve digests")
+
+    monkeypatch.setattr(upstream, "registry_digest_for_version", no_registry)
+
+    result = upstream.monitor_repo(load_manifest(manifest).repo("sure-aio"))[0]
+
+    assert result.latest_version == "0.7.7-rc.1"  # nosec B101
+    assert result.latest_digest == "sha256:pinned"  # nosec B101
+    assert result.updates_available is False  # nosec B101
+    assert result.skipped_versions == (  # nosec B101
+        {"version": "0.7.7-rc.1", "reason": "no-alpha|rc-releases"},
+    )
+
+
+def test_stable_lane_without_matching_releases_still_fails(
+    tmp_path: Path, monkeypatch
+) -> None:
+    manifest = _write_sure_alpha_manifest(tmp_path, prerelease=False)
+    monkeypatch.setattr(
+        upstream,
+        "_github_list",
+        lambda _repo, resource: [{"tag_name": "v0.8.0-rc.1", "prerelease": True}],
+    )
+
+    with pytest.raises(upstream.NoMatchingReleasesError):
+        upstream.monitor_repo(load_manifest(manifest).repo("sure-aio"))

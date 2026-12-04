@@ -81,6 +81,9 @@ repos:
         version_strip_prefix: v
         digest_key: UPSTREAM_IMAGE_DIGEST
         stable_only: true
+        # Upstream also tags stable releases by date (v2026.11.30 = v0.7.7); Sure AIO
+        # names its stable image by the semver tag, hotfixes included.
+        release_tag_alias: '^v\d{1,3}\.\d+\.\d+(-hotfix\.\d+)?$'
         strategy: pr
         release_notes_url: https://github.com/we-promise/sure/releases
       - component: sure-alpha

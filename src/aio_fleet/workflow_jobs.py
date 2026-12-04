@@ -327,19 +327,20 @@ def upstream_monitor_checkouts(
     _assert_secretless_launcher()
     manifest = yaml.safe_load(manifest_path.read_text()) or {}
     report: dict[str, Any] = {"repos": []}
-    status = 0
+    repo_errors: list[str] = []
+    monitored = 0
     for repo, repo_config in manifest["repos"].items():
         if repo_config.get("publish_profile") == "template":
             report["repos"].append({"repo": repo, "skipped": "manual-template"})
             continue
         worktree_value = str(repo_config.get("path", "") or "").strip()
         if not worktree_value:
-            status = 1
+            repo_errors.append(repo)
             report["repos"].append({"repo": repo, "error": "missing checkout path"})
             continue
         worktree = Path(worktree_value)
         if not worktree.exists():
-            status = 1
+            repo_errors.append(repo)
             report["repos"].append(
                 {"repo": repo, "error": f"checkout path does not exist: {worktree}"}
             )
@@ -370,12 +371,10 @@ def upstream_monitor_checkouts(
         )
         if run.stderr:
             print(run.stderr, file=sys.stderr, end="")
-        if run.returncode != 0:
-            status = 1
         try:
             parsed = json.loads(run.stdout)
         except json.JSONDecodeError:
-            status = 1
+            repo_errors.append(repo)
             report["repos"].append(
                 {
                     "repo": repo,
@@ -384,9 +383,27 @@ def upstream_monitor_checkouts(
                 }
             )
             continue
-        report["repos"].extend(parsed.get("repos", []))
+        items = [item for item in parsed.get("repos", []) if isinstance(item, dict)]
+        if run.returncode != 0 or not items or any(item.get("error") for item in items):
+            repo_errors.append(repo)
+            if not any(item.get("error") for item in items):
+                items.append(
+                    {
+                        "repo": repo,
+                        "error": (run.stderr or "").strip()
+                        or f"upstream monitor exited {run.returncode}",
+                    }
+                )
+        else:
+            monitored += 1
+        report["repos"].extend(items)
+    # One repo's failure (an upstream that stopped publishing, a registry outage)
+    # must not stop every other repo's upstream PRs: errors stay in the report,
+    # where the run summary and the upstream alert surface them, and the step
+    # fails only when no repo could be monitored at all.
+    report["repo_errors"] = repo_errors
+    report["status"] = 1 if repo_errors and not monitored else 0
     output_path.write_text(json.dumps(report, indent=2, sort_keys=True) + "\n")
-    report["status"] = status
     return report
 
 
