@@ -19,7 +19,7 @@ Most app repos use one of two publish profiles:
 Every normal `main` publish emits Docker Hub and GHCR tags for:
 
 - `latest`;
-- the upstream version, such as `0.7.0`;
+- the upstream version as upstream tags it, such as `0.7.0` or `v0.7.7`;
 - `sha-<commit>`.
 
 Formal release publishes add the exact changelog release tag, such as
@@ -28,6 +28,24 @@ runtime, or template changes need a new package, the next formal release is
 `0.7.0-aio.2`. Unraid templates keep using the Docker Hub `latest` tag, so an
 image rebuild still changes the remote digest even when the upstream version tag
 does not change.
+
+### Release tags use upstream's own tag
+
+A release names its upstream version exactly the way upstream tags it, then adds
+`-<suffix>.<revision>`: upstream `v0.167.22` releases as `v0.167.22-aio.1`,
+upstream `2.10.1` as `2.10.1-aio.1`. When an upstream monitor declares
+`version_strip_prefix` (Sure, the SigNoz agent), the Dockerfile pins the bare
+version (`0.7.7`) and the release puts the prefix back: `v0.7.7-aio.1`, and the
+floating upstream registry tag is `v0.7.7`. The prefix comes from the monitor
+whose `dockerfile` and `version_key` write the component's version arg, so
+there is nothing to set per repo; a component may override it with
+`release_version_prefix`. `tests/test_manifest.py` fails if monitors that
+write the same arg disagree.
+
+A version that already has releases keeps the shape of its newest one (from git
+tags or the component changelog), so published tags never change; for example
+`0.7.6-hotfix.2-aio.4` continues as `0.7.6-hotfix.2-aio.5`. The upstream
+prefix applies from the next upstream version on.
 
 Publish jobs push and verify Docker Hub plus GHCR tags. Docker Hub remains the
 template/catalog-preferred image reference; GHCR is a second registry surface

@@ -37,6 +37,11 @@ def main(argv: list[str] | None = None) -> int:
     next_parser = subparsers.add_parser("next-version")
     next_parser.add_argument("--dockerfile", type=Path)
     next_parser.add_argument("--upstream-config", type=Path)
+    next_parser.add_argument(
+        "--version-prefix",
+        default="",
+        help="Prefix for a first release of a new upstream version, such as v.",
+    )
 
     changes_parser = subparsers.add_parser("has-unreleased-changes")
     changes_parser.add_argument("--dockerfile", type=Path)
@@ -85,7 +90,13 @@ def main(argv: list[str] | None = None) -> int:
             print(next_semver_release_version(repo_path))
         else:
             print(
-                next_aio_release_version(repo_path, dockerfile, upstream_config, suffix)
+                next_aio_release_version(
+                    repo_path,
+                    dockerfile,
+                    upstream_config,
+                    suffix,
+                    version_prefix=args.version_prefix,
+                )
             )
         return 0
     if args.command == "has-unreleased-changes":
@@ -181,14 +192,56 @@ def latest_component_release_tag(repo_path: Path, suffix: str = "aio") -> str | 
 
 
 def _aio_release_match_pattern(
-    upstream_version: str, suffix: str, tag_prefix: str = ""
+    upstream_version: str,
+    suffix: str,
+    tag_prefix: str = "",
+    version_prefix: str = "",
 ) -> re.Pattern[str]:
     version = re.escape(upstream_version)
-    optional_v = "v?" if not upstream_version.startswith("v") else ""
+    prefixes = sorted(
+        prefix
+        for prefix in {"v", version_prefix}
+        if prefix and not upstream_version.startswith(prefix)
+    )
+    optional_prefix = (
+        "(?:" + "|".join(re.escape(prefix) for prefix in prefixes) + ")?"
+        if prefixes
+        else ""
+    )
     return re.compile(
-        rf"^{re.escape(tag_prefix)}(?P<vprefix>{optional_v}){version}-"
+        rf"^{re.escape(tag_prefix)}(?P<vprefix>{optional_prefix}){version}-"
         rf"{re.escape(suffix)}\.(?P<revision>\d+)$"
     )
+
+
+def release_version_prefix(
+    versions: Iterable[str],
+    upstream_version: str,
+    suffix: str = "aio",
+    *,
+    tag_prefix: str = "",
+    default_prefix: str = "",
+) -> str:
+    """Return the prefix a release of ``upstream_version`` carries.
+
+    A version that already has releases keeps the prefix its newest release used,
+    so published tags never change shape. A version with no release yet takes
+    ``default_prefix``: the prefix the upstream monitor strips from upstream's own
+    tag, which puts it back (upstream ``v0.7.7`` -> ``v0.7.7-aio.1``).
+    """
+    pattern = _aio_release_match_pattern(
+        upstream_version, suffix, tag_prefix, default_prefix
+    )
+    newest: tuple[int, str] | None = None
+    for version in versions:
+        match = pattern.match(version)
+        if match and (newest is None or int(match.group("revision")) > newest[0]):
+            newest = (int(match.group("revision")), match.group("vprefix"))
+    if newest is not None:
+        return newest[1]
+    if default_prefix and upstream_version.startswith(default_prefix):
+        return ""
+    return default_prefix
 
 
 def latest_aio_release_tag(
@@ -228,20 +281,29 @@ def next_aio_release_version(
     suffix: str = "aio",
     version_key: str | None = None,
     tag_prefix: str = "",
+    version_prefix: str = "",
 ) -> str:
     upstream_version = read_upstream_version(
         dockerfile, upstream_config, version_key=version_key
     )
-    pattern = _aio_release_match_pattern(upstream_version, suffix, tag_prefix)
-    revisions: list[tuple[int, str]] = []
-    for tag in git_tags(repo_path):
-        match = pattern.match(tag)
-        if match:
-            revisions.append((int(match.group("revision")), match.group("vprefix")))
-    if not revisions:
-        return f"{upstream_version}-{suffix}.1"
-    revision, version_prefix = max(revisions, key=lambda item: item[0])
-    return f"{version_prefix}{upstream_version}-{suffix}.{revision + 1}"
+    tags = git_tags(repo_path)
+    pattern = _aio_release_match_pattern(
+        upstream_version, suffix, tag_prefix, version_prefix
+    )
+    revisions = [
+        int(match.group("revision"))
+        for match in (pattern.match(tag) for tag in tags)
+        if match
+    ]
+    prefix = release_version_prefix(
+        tags,
+        upstream_version,
+        suffix,
+        tag_prefix=tag_prefix,
+        default_prefix=version_prefix,
+    )
+    revision = max(revisions, default=0)
+    return f"{prefix}{upstream_version}-{suffix}.{revision + 1}"
 
 
 def latest_semver_tag(repo_path: Path) -> str | None:

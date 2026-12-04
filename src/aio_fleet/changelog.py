@@ -7,7 +7,12 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from aio_fleet.manifest import RepoConfig
-from aio_fleet.release import next_aio_release_version, next_semver_release_version
+from aio_fleet.release import (
+    changelog_versions,
+    git_tags,
+    next_aio_release_version,
+    next_semver_release_version,
+)
 
 
 def generated_note(changelog: Path | str = "CHANGELOG.md") -> str:
@@ -49,7 +54,6 @@ def normalize_markdown_changelog(changelog: Path) -> None:
             previous_blank = True
 
     changelog.write_text("\n".join(final).rstrip() + "\n")
-
 
 
 def changelog_preamble(changelog: Path) -> str:
@@ -344,6 +348,7 @@ def _next_version(repo: RepoConfig, *, component: str) -> str:
         suffix=str(config.get("release_suffix", "aio")),
         version_key=str(config.get("upstream_version_key", "UPSTREAM_VERSION")),
         tag_prefix=str(config.get("release_tag_prefix", "") or ""),
+        version_prefix=str(config.get("release_version_prefix", "") or ""),
     )
 
 
@@ -388,4 +393,63 @@ def component_config(repo: RepoConfig, component: str) -> dict[str, object]:
                 "upstream_version_key",
                 repo.get("upstream_version_key", "UPSTREAM_VERSION"),
             )
+    config.setdefault("release_version_prefix", upstream_tag_prefix(repo, config))
     return config
+
+
+def upstream_tag_prefix(repo: RepoConfig, config: dict[str, object]) -> str:
+    """Return the prefix upstream's own tags carry for this component's version.
+
+    The upstream monitor that writes the component's version arg strips
+    ``version_strip_prefix`` from upstream's tag before pinning it; release tags
+    put it back so every AIO release reads ``<upstream tag>-<suffix>.<n>``.
+    """
+    dockerfile = str(config.get("dockerfile", "Dockerfile"))
+    version_key = str(config.get("upstream_version_key", "UPSTREAM_VERSION"))
+    for monitor in monitors_for_version(repo, dockerfile, version_key):
+        return str(monitor.get("version_strip_prefix", "") or "")
+    return ""
+
+
+def monitors_for_version(
+    repo: RepoConfig, dockerfile: str, version_key: str
+) -> list[dict[str, object]]:
+    monitors = repo.raw.get("upstream_monitor", [])
+    if not isinstance(monitors, list):
+        return []
+    default_key = str(repo.get("upstream_version_key", "UPSTREAM_VERSION"))
+    return [
+        monitor
+        for monitor in monitors
+        if isinstance(monitor, dict)
+        and str(monitor.get("dockerfile", "Dockerfile")) == dockerfile
+        and str(monitor.get("version_key", default_key)) == version_key
+    ]
+
+
+def component_release_history(repo: RepoConfig, component: str) -> list[str]:
+    """Release versions a component has already published, without tag prefixes.
+
+    Git tags cover checkouts that fetched them; the component changelog covers
+    the rest, so a published version keeps its tag shape either way.
+    """
+    config = component_config(repo, component)
+    tag_prefix = str(config.get("release_tag_prefix", "") or "")
+    history: list[str] = []
+    try:
+        tags = git_tags(repo.path)
+    except (Exception, SystemExit):
+        tags = []
+    for tag in tags:
+        tag = tag.strip()
+        if tag_prefix:
+            if tag.startswith(tag_prefix):
+                history.append(tag[len(tag_prefix) :])
+        elif "/" not in tag:
+            history.append(tag)
+    changelog = repo.path / str(config.get("release_changelog", "CHANGELOG.md"))
+    try:
+        history.extend(changelog_versions(changelog))
+    except (Exception, SystemExit):
+        pass
+    return history

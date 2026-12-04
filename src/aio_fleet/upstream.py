@@ -15,11 +15,12 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Any
 
-from aio_fleet.changelog import component_config
+from aio_fleet.changelog import component_config, component_release_history
 from aio_fleet.checks import check_run_payload, upsert_check_run
 from aio_fleet.github_writer import commit_paths_to_branch
 from aio_fleet.manifest import RepoConfig
 from aio_fleet.public_text import assert_public_text
+from aio_fleet.release import release_version_prefix
 from aio_fleet.safety import assess_expected_update, render_safety_summary
 
 SEMVER_RE = re.compile(
@@ -515,7 +516,13 @@ def _update_release_history_changelog(
     revision_arg = str(config.get("registry_revision_arg", "") or "").strip()
     revision = read_arg(result.dockerfile, revision_arg) if revision_arg else "1"
     release_suffix = str(config.get("release_suffix", "aio"))
-    package_version = f"{result.latest_version}-{release_suffix}.{revision}"
+    prefix = release_version_prefix(
+        component_release_history(repo, result.component),
+        result.latest_version,
+        release_suffix,
+        default_prefix=str(config.get("release_version_prefix", "") or ""),
+    )
+    package_version = f"{prefix}{result.latest_version}-{release_suffix}.{revision}"
     changelog = repo.path / changelog_name
     _upsert_alpha_release_section(
         changelog,

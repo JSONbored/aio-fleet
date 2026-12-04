@@ -341,3 +341,60 @@ release_suffix = "agent"
         == 0
     )
     assert capsys.readouterr().out.strip() == "1.0.0-agent.1"  # nosec B101
+
+
+def test_aio_next_version_restores_upstream_tag_prefix_for_new_versions(
+    tmp_path: Path,
+) -> None:
+    _init_repo(tmp_path)
+    (tmp_path / "Dockerfile").write_text("ARG UPSTREAM_VERSION=0.7.7\n")
+    (tmp_path / "upstream.toml").write_text("[upstream]\n")
+    _commit(tmp_path, "feat(test): initial")
+    _git(tmp_path, "tag", "0.7.6-hotfix.2-aio.4")
+
+    assert (  # nosec B101
+        next_aio_release_version(
+            tmp_path,
+            tmp_path / "Dockerfile",
+            tmp_path / "upstream.toml",
+            version_prefix="v",
+        )
+        == "v0.7.7-aio.1"
+    )
+
+
+def test_aio_next_version_keeps_the_shape_of_a_published_version(
+    tmp_path: Path,
+) -> None:
+    _init_repo(tmp_path)
+    (tmp_path / "Dockerfile").write_text("ARG UPSTREAM_VERSION=0.7.6-hotfix.2\n")
+    (tmp_path / "upstream.toml").write_text("[upstream]\n")
+    _commit(tmp_path, "feat(test): initial")
+    _git(tmp_path, "tag", "0.7.6-hotfix.2-aio.4")
+
+    assert (  # nosec B101
+        next_aio_release_version(
+            tmp_path,
+            tmp_path / "Dockerfile",
+            tmp_path / "upstream.toml",
+            version_prefix="v",
+        )
+        == "0.7.6-hotfix.2-aio.5"
+    )
+
+
+def test_aio_next_version_does_not_double_a_pinned_prefix(tmp_path: Path) -> None:
+    _init_repo(tmp_path)
+    (tmp_path / "Dockerfile").write_text("ARG UPSTREAM_VERSION=v0.167.22\n")
+    (tmp_path / "upstream.toml").write_text("[upstream]\n")
+    _commit(tmp_path, "feat(test): initial")
+
+    assert (  # nosec B101
+        next_aio_release_version(
+            tmp_path,
+            tmp_path / "Dockerfile",
+            tmp_path / "upstream.toml",
+            version_prefix="v",
+        )
+        == "v0.167.22-aio.1"
+    )

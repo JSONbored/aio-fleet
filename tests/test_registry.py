@@ -430,14 +430,14 @@ def test_registry_only_component_uses_alpha_floating_tag(monkeypatch) -> None:
 
     tags = registry.compute_registry_tags(repo, sha=sha, component="sure-alpha")
 
-    assert tags.release_package_tag == "0.7.1-alpha.7-aio.1"  # nosec B101
+    assert tags.release_package_tag == "v0.7.1-alpha.7-aio.1"  # nosec B101
     assert tags.dockerhub == [  # nosec B101
         "jsonbored/sure-aio-alpha:latest-alpha",
-        "jsonbored/sure-aio-alpha:0.7.1-alpha.7-aio.1",
+        "jsonbored/sure-aio-alpha:v0.7.1-alpha.7-aio.1",
     ]
     assert tags.ghcr == [  # nosec B101
         "ghcr.io/jsonbored/sure-aio-alpha:latest-alpha",
-        "ghcr.io/jsonbored/sure-aio-alpha:0.7.1-alpha.7-aio.1",
+        "ghcr.io/jsonbored/sure-aio-alpha:v0.7.1-alpha.7-aio.1",
     ]
 
 
@@ -472,6 +472,16 @@ def test_registry_only_prerelease_component_uses_sync_commit_tags(
             "docker_cache_scope": "sure-aio-image",
             "pytest_image_tag": "sure-aio:pytest",
             "publish_profile": "upstream-aio-track",
+            # Upstream tags carry v, but 0.7.1-alpha.10 was already released
+            # without it (CHANGELOG.alpha.md), so its tags keep that shape.
+            "upstream_monitor": [
+                {
+                    "component": "sure-alpha",
+                    "dockerfile": "Dockerfile.alpha",
+                    "version_key": "UPSTREAM_VERSION",
+                    "version_strip_prefix": "v",
+                }
+            ],
             "components": {
                 "sure-alpha": {
                     "image_name": "jsonbored/sure-aio-alpha",
@@ -1632,3 +1642,38 @@ def test_component_release_tag_rejects_cleanup_rename_into_allowed_path(
     assert tags.release_package_tag == ""  # nosec B101
     assert "jsonbored/nanoclaw-aio:v2.0.64-aio.3" not in tags.dockerhub  # nosec B101
     assert "ghcr.io/jsonbored/nanoclaw-aio:v2.0.64-aio.3" not in tags.ghcr  # nosec B101
+
+
+@pytest.mark.parametrize(
+    ("release_package_tag", "upstream_tag"),
+    [
+        ("v0.7.7-aio.1", "v0.7.7"),
+        ("0.7.6-hotfix.2-aio.4", "0.7.6-hotfix.2"),
+    ],
+)
+def test_floating_upstream_tag_follows_release_tag_shape(
+    monkeypatch, release_package_tag: str, upstream_tag: str
+) -> None:
+    repo = load_manifest(ROOT / "fleet.yml").repo("sure-aio")
+    upstream_version = upstream_tag.removeprefix("v")
+    monkeypatch.setattr(
+        registry,
+        "_read_component_upstream_version",
+        lambda *_args, **_kwargs: upstream_version,
+    )
+    monkeypatch.setattr(
+        registry, "_release_package_tag", lambda *_args, **_kwargs: release_package_tag
+    )
+    monkeypatch.setattr(
+        registry, "_version_tags_allowed", lambda *_args, **_kwargs: True
+    )
+
+    tags = registry.compute_registry_tags(
+        repo, sha="a" * 40, component="aio", include_sha_tag=False
+    )
+
+    assert tags.dockerhub == [  # nosec B101
+        "jsonbored/sure-aio:latest",
+        f"jsonbored/sure-aio:{upstream_tag}",
+        f"jsonbored/sure-aio:{release_package_tag}",
+    ]
