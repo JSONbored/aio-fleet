@@ -599,6 +599,7 @@ def _safe_next_component(repo: RepoConfig, component: str) -> str:
             suffix=str(config.get("release_suffix", "aio")),
             version_key=str(config.get("upstream_version_key", "UPSTREAM_VERSION")),
             tag_prefix=str(config.get("release_tag_prefix", "") or ""),
+            version_prefix=str(config.get("release_version_prefix", "") or ""),
         )
     except (Exception, SystemExit):
         return ""
@@ -623,6 +624,7 @@ def _safe_next_aio(repo: RepoConfig) -> str:
             suffix=str(config.get("release_suffix", "aio")),
             version_key=str(config.get("upstream_version_key", "UPSTREAM_VERSION")),
             tag_prefix=str(config.get("release_tag_prefix", "") or ""),
+            version_prefix=str(config.get("release_version_prefix", "") or ""),
         )
     except (Exception, SystemExit):
         return ""

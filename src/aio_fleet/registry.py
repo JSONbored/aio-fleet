@@ -14,7 +14,7 @@ import uuid
 from collections.abc import Mapping
 from dataclasses import dataclass
 
-from aio_fleet.changelog import component_config
+from aio_fleet.changelog import component_config, component_release_history
 from aio_fleet.cleanup import RETIRED_SHARED_PATHS
 from aio_fleet.manifest import RepoConfig
 from aio_fleet.release import (
@@ -24,6 +24,7 @@ from aio_fleet.release import (
     latest_changelog_version,
     latest_component_changelog_version,
     read_upstream_version,
+    release_version_prefix,
 )
 
 REGISTRY_IMAGETOOLS_TIMEOUT_SECONDS = int(
@@ -88,8 +89,14 @@ def compute_registry_tags(
         and include_upstream_version_tag
         and upstream_version
     ):
-        dockerhub_tags.append(f"{dockerhub_image}:{upstream_version}")
-        ghcr_tags.append(f"{ghcr_image}:{upstream_version}")
+        upstream_tag = _upstream_version_tag(
+            repo,
+            component=component,
+            upstream_version=upstream_version,
+            release_package_tag=release_package_tag,
+        )
+        dockerhub_tags.append(f"{dockerhub_image}:{upstream_tag}")
+        ghcr_tags.append(f"{ghcr_image}:{upstream_tag}")
     if version_tags_allowed and release_package_tag:
         dockerhub_tags.append(f"{dockerhub_image}:{release_package_tag}")
         ghcr_tags.append(f"{ghcr_image}:{release_package_tag}")
@@ -149,7 +156,13 @@ def component_registry_release_tag(repo: RepoConfig, component: str = "aio") -> 
     if not revision:
         return ""
     release_suffix = str(config.get("release_suffix", "aio"))
-    return f"{upstream_version}-{release_suffix}.{revision}"
+    prefix = release_version_prefix(
+        component_release_history(repo, component),
+        upstream_version,
+        release_suffix,
+        default_prefix=str(config.get("release_version_prefix", "") or ""),
+    )
+    return f"{prefix}{upstream_version}-{release_suffix}.{revision}"
 
 
 def _component_release_target_commit(repo: RepoConfig, component: str) -> str:
@@ -196,6 +209,28 @@ def _version_tags_allowed(
     if repo.publish_profile == "upstream-aio-track":
         return bool(release_package_tag)
     return True
+
+
+def _upstream_version_tag(
+    repo: RepoConfig,
+    *,
+    component: str,
+    upstream_version: str,
+    release_package_tag: str,
+) -> str:
+    """Name the floating upstream tag the way the release names the version.
+
+    ``v0.7.7-aio.1`` publishes ``v0.7.7``; ``0.7.6-hotfix.2-aio.4`` keeps
+    ``0.7.6-hotfix.2``, so already-published releases keep the tags they have.
+    """
+    config = component_config(repo, component)
+    allowed = {"v", str(config.get("release_version_prefix", "") or "")} - {""}
+    for prefix in allowed:
+        if not upstream_version.startswith(prefix) and release_package_tag.startswith(
+            f"{prefix}{upstream_version}-"
+        ):
+            return f"{prefix}{upstream_version}"
+    return upstream_version
 
 
 def _upstream_version_tag_allowed(

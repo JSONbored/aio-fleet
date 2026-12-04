@@ -142,3 +142,43 @@ repos:
         match="component helper missing required key: dockerfile",
     ):
         load_manifest(manifest_path)
+
+
+def test_release_tags_carry_upstreams_own_tag_prefix() -> None:
+    """Every release names its version the way upstream tags it.
+
+    The upstream monitor strips ``version_strip_prefix`` before pinning a version;
+    the release puts it back, so tags read ``<upstream tag>-<suffix>.<n>`` across
+    the fleet. Monitors that write the same version arg must agree on it.
+    """
+    from aio_fleet.changelog import component_config, monitors_for_version
+
+    manifest = load_manifest(ROOT / "fleet.yml")
+    prefixes: dict[tuple[str, str], str] = {}
+    for name, repo in manifest.repos.items():
+        components = repo.raw.get("components") or {"aio": {}}
+        for component in components:
+            config = component_config(repo, component)
+            monitors = monitors_for_version(
+                repo,
+                str(config["dockerfile"]),
+                str(config["upstream_version_key"]),
+            )
+            strip_prefixes = {
+                str(monitor.get("version_strip_prefix", "") or "")
+                for monitor in monitors
+            }
+            assert len(strip_prefixes) <= 1, (  # nosec B101
+                f"{name}/{component}: monitors disagree on version_strip_prefix "
+                f"{sorted(strip_prefixes)}"
+            )
+            assert config["release_version_prefix"] == next(  # nosec B101
+                iter(strip_prefixes), ""
+            )
+            prefixes[(name, component)] = str(config["release_version_prefix"])
+
+    assert prefixes[("sure-aio", "aio")] == "v"  # nosec B101
+    assert prefixes[("sure-aio", "sure-alpha")] == "v"  # nosec B101
+    assert prefixes[("signoz-aio", "agent")] == "v"  # nosec B101
+    assert prefixes[("infisical-aio", "aio")] == ""  # nosec B101
+    assert prefixes[("penpot-aio", "aio")] == ""  # nosec B101

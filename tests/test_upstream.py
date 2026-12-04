@@ -187,7 +187,6 @@ def test_release_tag_alias_names_releases_by_the_matching_tag(monkeypatch) -> No
     assert reasons["v2026.11.30-rc.1"] == "outside-alpha-channel"  # nosec B101
 
 
-
 def test_a_prerelease_lane_follows_its_upstream_into_a_release_candidate(
     monkeypatch,
 ) -> None:
@@ -224,7 +223,9 @@ def test_a_prerelease_lane_follows_its_upstream_into_a_release_candidate(
     ]
     reasons = {item["tag"]: item["reason"] for item in skipped}
     assert reasons["v2026.11.28-beta"] == "outside-alpha|rc-channel"  # nosec B101
-    assert upstream.prerelease_channel_matches("v0.7.7-rc.1", "alpha | rc")  # nosec B101
+    assert upstream.prerelease_channel_matches(
+        "v0.7.7-rc.1", "alpha | rc"
+    )  # nosec B101
     assert not upstream.prerelease_channel_matches("v0.7.7", "alpha|rc")  # nosec B101
 
 
@@ -491,7 +492,7 @@ repos:
     assert "ARG UPSTREAM_IMAGE_DIGEST=sha256:new" in text  # nosec B101
     assert "ARG AIO_REVISION=1" in text  # nosec B101
     changelog_text = changelog.read_text()
-    assert "## 0.7.1-alpha.7-aio.1" in changelog_text  # nosec B101
+    assert "## v0.7.1-alpha.7-aio.1" in changelog_text  # nosec B101
     assert "### Build\n\n- Track upstream Sure Alpha" in changelog_text  # nosec B101
     assert (
         "### Component Customizations\n\n- Preserve the Sure AIO alpha import-limit"
